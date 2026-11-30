@@ -83,6 +83,10 @@ uniform float u_shadowAlpha;
 uniform float u_shadowSpread;
 uniform float u_shadowOffY;
 uniform float u_bevelMode;
+uniform float u_wave;      // water ripple strength (0 = off)
+uniform float u_time;      // seconds
+uniform float u_waveSpd;   // ripple speed multiplier (1 = normal)
+uniform float u_domeZoom;  // dome magnification factor (0.35 = legacy)
 
 varying vec2 v_localPx;
 varying vec2 v_screenUV;
@@ -116,15 +120,7 @@ void main() {
 
 	// \u2500\u2500 Shadow (outside panel, offset by shadowOffY) \u2500\u2500
 	if (sdf > 0.0) {
-		float sdfShadow = rrSDF(v_localPx - vec2(0.0, u_shadowOffY), half_, r);
-		float d = max(sdfShadow - 1.0, 0.0);
-		float spread = max(u_shadowSpread, 1.0);
-		float falloff = 1.0 / (spread * spread);
-		float outerShadow = exp(-d * d * falloff) * 0.65;
-		float contactShadow = exp(-d * 0.08 / max(spread * 0.04, 0.01)) * 0.35;
-		float shadow = (outerShadow + contactShadow) * u_shadowAlpha;
-		gl_FragColor = vec4(0.0, 0.0, 0.0, shadow);
-		return;
+		discard;
 	}
 
 	// \u2500\u2500 Anti-aliased mask \u2500\u2500
@@ -170,7 +166,7 @@ void main() {
 	} else {
 		// Dome (plano-convex): uniform magnification by contracting UV toward center.
 		// Each pixel samples from closer to center \u2192 content appears larger.
-		refrPx = -v_localPx * u_refract * depth * 0.35;
+		refrPx = -v_localPx * u_refract * depth * u_domeZoom;
 	}
 	vec2 refr = refrPx * pxToUV;
 
@@ -178,6 +174,27 @@ void main() {
 	vec2 ns = v_localPx * 0.08;
 	vec2 absPxToUV = vec2(1.0) / u_res;
 	vec2 micro = (vec2(hash(ns), hash(ns + vec2(37.0))) - 0.5) * u_distort * 4.0 * absPxToUV;
+	// ── Water ripples: 3-wave height field; its gradient bends the background ──
+	if (u_wave > 0.0001) {
+		vec2 wp = v_localPx / max(min(half_.x, half_.y), 1.0);
+		float wt = u_time * max(u_waveSpd, 0.01);
+		float w1 = sin(wp.x * 8.0 + wt * 0.55) * cos(wp.y * 6.5 - wt * 0.42);
+		float w2 = sin((wp.x + wp.y) * 12.0 - wt * 0.80);
+		float w3 = sin(length(wp) * 16.0 - wt * 1.15);
+		float wh = w1 * 0.55 + w2 * 0.30 + w3 * 0.45;
+		float we = 0.06;
+		vec2 wpX = wp + vec2(we, 0.0);
+		float whx = sin(wpX.x * 8.0 + wt * 0.55) * cos(wpX.y * 6.5 - wt * 0.42) * 0.55
+		          + sin((wpX.x + wpX.y) * 12.0 - wt * 0.80) * 0.30
+		          + sin(length(wpX) * 16.0 - wt * 1.15) * 0.45;
+		vec2 wpY = wp + vec2(0.0, we);
+		float why = sin(wpY.x * 8.0 + wt * 0.55) * cos(wpY.y * 6.5 - wt * 0.42) * 0.55
+		          + sin((wpY.x + wpY.y) * 12.0 - wt * 0.80) * 0.30
+		          + sin(length(wpY) * 16.0 - wt * 1.15) * 0.45;
+		vec2 wgrad = vec2(whx - wh, why - wh) / we;
+		micro += wgrad * u_wave * 0.0022;
+		N = normalize(N + vec3(-wgrad.x, wgrad.y, 0.0) * u_wave * 0.02);
+	}
 
 	// \u2500\u2500 Chromatic aberration \u2500\u2500
 	float caS = u_chroma * 18.0 * (edge * 0.7 + 0.3) * 2.0;
@@ -274,7 +291,10 @@ void main() {
     shadowOffsetY: 1,
     floating: false,
     button: false,
-    bevelMode: 0
+    bevelMode: 0,
+    waterWave: 0,
+    waterSpeed: 1,
+    domeZoom: 0.35
   };
   var BLUR_ITERATIONS = 6;
   var SHADOW_PAD = 20;
@@ -370,7 +390,11 @@ void main() {
         "u_shadowAlpha",
         "u_shadowSpread",
         "u_shadowOffY",
-        "u_bevelMode"
+        "u_bevelMode",
+        "u_wave",
+        "u_time",
+        "u_waveSpd",
+        "u_domeZoom"
       ]);
     }
     _initBuffers() {
@@ -504,6 +528,10 @@ void main() {
       gl.uniform1f(this.glassU.u_shadowSpread, config.shadowSpread * dpr);
       gl.uniform1f(this.glassU.u_shadowOffY, config.shadowOffsetY * dpr);
       gl.uniform1f(this.glassU.u_bevelMode, config.bevelMode);
+      gl.uniform1f(this.glassU.u_wave, config.waterWave || 0);
+      gl.uniform1f(this.glassU.u_time, (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000);
+      gl.uniform1f(this.glassU.u_waveSpd, config.waterSpeed || 1);
+      gl.uniform1f(this.glassU.u_domeZoom, config.domeZoom === undefined ? 0.35 : config.domeZoom);
       this._drawQuad(this.glassP, this.panelBuf);
       gl.disable(gl.BLEND);
     }
@@ -1649,9 +1677,10 @@ void main() {
   }
 
   /* ── 组件配置：小件折射弱一些，不然会糊成一团 ── */
-  function makeCompCfg(w, h, style) {
+  function makeCompCfg(w, h, style, mode) {
     var minSide = Math.min(w, h);
     var isMetal = style === 'metal';
+    var metalLight = isMetal && mode === 'light';
     return Object.assign({}, TavGlass.DEFAULTS, {
       blurAmount: 0,
       refraction: isMetal ? 0.72 : 1.45,
@@ -1664,8 +1693,8 @@ void main() {
       cornerRadius: Math.min(minSide / 2, 42),
       zRadius: Math.min(minSide * 0.28, 34),
       opacity: isMetal ? 1 : 0.84,
-      saturation: isMetal ? 0.02 : 0.04,
-      brightness: isMetal ? -0.02 : -0.03,
+      saturation: metalLight ? 0.16 : (isMetal ? 0.02 : 0.04),
+      brightness: metalLight ? -0.28 : (isMetal ? -0.02 : -0.03),
       shadowOpacity: isMetal ? 0.44 : 0.36,
       shadowSpread: 8,
       shadowOffsetY: 1,
@@ -1704,20 +1733,58 @@ void main() {
       blurAmount: 0,
       opacity: 1,              // 实心，不透光
       bevelMode: 1             // 穹顶：整块像实心金属透镜
-    }
+    },
+    water: {
+      /* 数值取自用户给的 Liquid Glass 参数面板 */
+      refraction: 1.23,
+      chromAberration: 0.185,
+      edgeHighlight: 0.46,
+      specular: 0.55,
+      fresnel: 1.72,
+      distortion: 0.56,
+      cornerRadius: 50, zRadius: 23, saturation: 0, brightness: -0.08,
+      shadowOpacity: 0.74,
+      shadowSpread: 21,
+      shadowOffsetY: 1,
+      blurAmount: 0,
+      opacity: 1,
+      bevelMode: 1,
+      /* 面板里没有、但水需要我自己加的两项 */
+      tintStrength: 0.35,
+      waterWave: 0.85,
+      waterSpeed: 2.4,
+      domeZoom: 0.14
+    },
   };
 
   function styleOf(card) {
     var s = card && card.getAttribute('data-role-style');
-    return s === 'metal' ? 'metal' : 'glass';
+    if (s === 'metal') return 'metal';
+    if (s === 'water') return 'water';
+    if (s === 'poetic') return 'water';
+    return 'glass';
   }
 
-  function makeCfg(style) {
-    var o = OPTICS[style === 'metal' ? 'metal' : 'glass'];
-    return Object.assign({}, TavGlass.DEFAULTS, o, {
+  function modeOf(card) {
+    return card && card.getAttribute('data-mode') === 'light' ? 'light' : 'dark';
+  }
+
+  function makeCfg(style, mode) {
+    var o = OPTICS[style] || OPTICS.glass;
+    var cfg = Object.assign({}, TavGlass.DEFAULTS, o, {
       specular: o.specular, fresnel: o.fresnel, distortion: o.distortion,
-      shadowSpread: 10, shadowOffsetY: 1, floating: false
+      shadowSpread: o.shadowSpread === undefined ? 10 : o.shadowSpread,
+      shadowOffsetY: o.shadowOffsetY === undefined ? 1 : o.shadowOffsetY, floating: false
     });
+    /* 浅色模式下的金属要压暗：不压的话亮背景把材质冲淡，看着还是玻璃。
+       深色模式不加，不然整体发黑。 */
+    if (style === 'metal' && mode === 'light') {
+      cfg.brightness = -0.30;  // 亮背景下要压得比深色模式狠得多
+      cfg.saturation = 0.16;   // 去色，冷灰更像钢
+      cfg.specular = 0.62;     // 镜面再加，靠反光撑出硬度
+      cfg.fresnel = 1.45;
+    }
+    return cfg;
   }
 
   /* ── 一张玻璃卡片 ── */
@@ -1793,7 +1860,7 @@ void main() {
     if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
     el.style.setProperty('background-color', 'rgba(255,255,255,0.02)', 'important');
 
-    if (!paintPanel(out, r, w, h, makeCompCfg(w, h, styleOf(card)), true)) return;
+    if (!paintPanel(out, r, w, h, makeCompCfg(w, h, styleOf(card), modeOf(card)), true)) return;
 
     /* 磨砂之上压一层淡淡的底：折射后的画面明暗不均，白字压上去会糊。 */
     var octx = out.getContext('2d');
@@ -1823,7 +1890,8 @@ void main() {
   function GlassCard(card) {
     this.card = card;
     this.style = styleOf(card);
-    this.cfg = makeCfg(this.style);
+    this.mode = modeOf(card);
+    this.cfg = makeCfg(this.style, this.mode);
     this.renderer = null;
     this.out = null;
     this.cw = 0; this.ch = 0;
@@ -1848,9 +1916,11 @@ void main() {
     if (!card.isConnected) return;
     /* 风格变了就换参数：切换美化时不用刷新，下一帧自动跟上 */
     var st = styleOf(card);
-    if (st !== this.style) {
+    var md = modeOf(card);
+    if (st !== this.style || md !== this.mode) {
       this.style = st;
-      this.cfg = makeCfg(st);
+      this.mode = md;
+      this.cfg = makeCfg(st, md);
     }
     var r = card.getBoundingClientRect();
     var cw = Math.round(r.width), ch = Math.round(r.height);
@@ -1905,7 +1975,7 @@ void main() {
   }
 
   function collect() {
-    var els = document.querySelectorAll('.tav-role-card[data-role-style="glass"],.tav-role-card[data-role-style="metal"]');
+    var els = document.querySelectorAll('.tav-role-card[data-role-style="glass"],.tav-role-card[data-role-style="metal"],.tav-role-card[data-role-style="water"],.tav-role-card[data-role-style="poetic"]');
     var next = [];
     for (var i = 0; i < els.length; i++) {
       var found = null;
@@ -1914,8 +1984,8 @@ void main() {
         found = new GlassCard(els[i]);
         els[i].style.setProperty('backdrop-filter', 'none', 'important');
         els[i].style.setProperty('-webkit-backdrop-filter', 'none', 'important');
-        els[i].style.setProperty('background', 'transparent', 'important');
-        els[i].style.setProperty('box-shadow', 'none', 'important');
+        if (els[i].getAttribute('data-role-style') !== 'poetic') els[i].style.setProperty('background', 'transparent', 'important');
+        if (els[i].getAttribute('data-role-style') !== 'poetic') els[i].style.setProperty('box-shadow', 'none', 'important');
       }
       next.push(found);
     }
@@ -1923,6 +1993,7 @@ void main() {
   }
 
   var compStats = { drawn: 0, canvases: 0, lastReport: 0 };
+  var lastWave = 0;   /* 波纹重绘限流用 */
 
   function loop(now) {
     if (!running) return;
@@ -1932,7 +2003,11 @@ void main() {
     last = now;
     perfTick(dt);
 
-    if (!dirty && !scrolling) return;
+    if (!dirty && !scrolling) {
+              if (!document.querySelector('.tav-role-card[data-role-style="water"], .tav-role-card[data-role-style="poetic"]')) return;
+      if (now - lastWave < FRAME * 2) return;   /* 波纹 15fps，够看且不卡 */
+      lastWave = now;
+    }
     dirty = false;
 
     var want = currentWallUrl();
@@ -1969,7 +2044,13 @@ void main() {
       try {
         if (c.card.isConnected && COMP_SEL) {
           var comps = c.card.querySelectorAll(COMP_SEL);
-          for (var k = 0; k < comps.length; k++) renderComponent(comps[k], c.card);
+          for (var k = 0; k < comps.length; k++) {
+            if (c.card.getAttribute('data-role-style') === 'poetic') {
+              var inSocial = comps[k].closest && comps[k].closest('[data-pg="social"]');
+              if (!inSocial) continue;
+            }
+            renderComponent(comps[k], c.card);
+          }
         }
       } catch (e) {}
     }

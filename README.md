@@ -82,6 +82,19 @@ TG.fps()             // 看当前帧率
 - 需要 WebGL 支持
 - 壁纸需为图片（纯色背景没有可折射的内容）
 
+## 来源与致谢
+
+本扩展的玻璃折射 / WebGL 着色器部分改编自开源项目 **@ybouane/liquidglass**：
+
+- 项目地址：https://github.com/ybouane/liquidglass
+- 该项目以 MIT 许可证发布（package.json 中声明 license 为 MIT，README 的 License 段亦写明 MIT）
+- 本项目在其基础上做了大量改造：适配 SillyTavern 状态栏、新增液态金属 / 液态水材质、
+  卡片斜面参数统一、性能降档与移动端适配等
+
+原始部分的版权归其原作者所有。
+
 ## 许可
 
-MIT
+MIT，详见仓库根目录的 LICENSE 文件。
+
+Copyright (c) 2026 baiqijun；其中改编自 @ybouane/liquidglass 的部分，版权归其原作者所有。

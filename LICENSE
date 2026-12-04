@@ -2,12 +2,25 @@ MIT License
 
 Copyright (c) 2026 baiqijun
 
-This project is a SillyTavern extension whose glass refraction / WebGL shader
-portion is derived from and adapted from "@ybouane/liquidglass"
-(https://github.com/ybouane/liquidglass), which is distributed under the MIT
-License. Copyright of those original portions remains with their respective
-authors. The original project ships no separate LICENSE file; its license is
-declared as MIT in package.json and in its README (section: License / MIT).
+--------------------------------------------------------------------------
+Original work / 原始作品
+--------------------------------------------------------------------------
+
+The glass refraction and WebGL shader portions of this project are derived
+from and adapted from "liquidglass" by @ybouane:
+
+  Author   : @ybouane
+  GitHub   : https://github.com/ybouane
+  Project  : https://github.com/ybouane/liquidglass
+  X/Twitter: https://x.com/ybouane
+  Website  : https://ybouane.com/
+
+Copyright of the original work remains with @ybouane. The original project
+ships no separate LICENSE file; it declares the MIT License in its
+package.json (license field) and in its README (section: License / MIT).
+This project keeps that license and adds its own modifications on top.
+
+--------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

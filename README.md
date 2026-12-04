@@ -82,6 +82,11 @@ TG.fps()             // 看当前帧率
 - 需要 WebGL 支持
 - 壁纸需为图片（纯色背景没有可折射的内容）
 
+## 作者
+
+- GitHub：https://github.com/baiqijun
+- Discord：mukamuka
+
 ## 来源与致谢
 
 本扩展的玻璃折射 / WebGL 着色器部分改编自 **@ybouane** 的开源项目 **liquidglass**。

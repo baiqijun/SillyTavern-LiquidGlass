@@ -1936,7 +1936,7 @@ void main() {
   /* 页面上当前所有材质变体的材质层，附上该用哪套光学参数 */
   function decoSurfaces() {
     var out = [];
-    var hosts = document.querySelectorAll('.mes_text[data-deco-set]');
+    var hosts = document.querySelectorAll('.mes_text[data-deco-set],[data-deco-preview][data-deco-set]');
     for (var i = 0; i < hosts.length; i++) {
       var code = hosts[i].getAttribute('data-deco-set') || '';
       if (code.length < 2) continue;
@@ -2522,6 +2522,8 @@ void main() {
           attributes: true, attributeFilter: ['data-deco-set']
         });
       }
+      /* 设置面板里的预览框：插件打上 data-deco-preview 后发这条通知，立即重新收集并重画 */
+      document.addEventListener("tavdeco:preview", function () { try { collect(); dirty = true; } catch (e) {} });
       /* 折叠展开/收起也要重画 */
       document.addEventListener('click', function () { setTimeout(function () { dirty = true; }, 30); }, { passive: true });
       document.addEventListener('transitionend', function () { dirty = true; }, { passive: true });
